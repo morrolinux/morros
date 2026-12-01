@@ -67,6 +67,26 @@ dnf -y install bibata-cursor-themes
 # dnf -y install noctalia-shell 
 # # ABILITARE LE NOTIFICHE: systemctl --user enable --now swaync.service
 
+# DEsk: runtime dependencies only (the program itself is built in the desk-builder
+# stage of the Containerfile). Package list: "run" entries of DEsk's install_fedora.sh,
+# except ffmpeg-free (replaced by ffmpeg above), Xwayland and wireplumber (the base image
+# has Terra's builds, which conflict with Fedora's). gnome-keyring is left out on purpose:
+# it would compete with oo7 for org.freedesktop.secrets.
+dnf -y install --setopt=install_weak_deps=False wlroots0.18 \
+  xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr zenity \
+  google-noto-sans-fonts google-noto-serif-fonts google-noto-sans-cjk-vf-fonts \
+  google-noto-serif-cjk-vf-fonts google-noto-color-emoji-fonts urw-base35-fonts \
+  grim slurp wl-clipboard libnotify xdg-user-dirs xdg-utils librsvg2-tools curl
+[[ "$(cat /usr/share/desk/built-on-fedora)" == "$(rpm -E %fedora)" ]] || { echo "desk-builder stage: update its Fedora version"; exit 1; }
+# fail the build here, not at login, if a library is missing
+for bin in /usr/bin/desk /usr/bin/desk-*; do
+  if ldd "$bin" 2>/dev/null | grep 'not found'; then echo "$bin: missing libraries"; exit 1; fi
+done
+command -v Xwayland wireplumber grim ffmpeg rsvg-convert zenity
+/usr/bin/desk --version
+gtk-update-icon-cache -q -f /usr/share/icons/hicolor
+update-desktop-database -q /usr/share/applications
+
 # Install Dank Linux shell
 curl --output-dir "/etc/yum.repos.d/" \
   --remote-name "https://copr.fedorainfracloud.org/coprs/avengemedia/dms/repo/fedora-$(rpm -E %fedora)/avengemedia-dms-fedora-$(rpm -E %fedora).repo"

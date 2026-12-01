@@ -2,6 +2,16 @@
 FROM scratch AS ctx
 COPY build_files /
 
+# DEsk (https://github.com/fyzugx/DEsk), built in a stage of its own so that
+# the -devel packages stay out of the final image. Plain Fedora, because Bazzite
+# excludes Mesa from the Fedora repos and the Mesa -devel packages don't match its own.
+# Keep the version equal to the Fedora version of the base image below
+# (build.sh checks it).
+FROM quay.io/fedora/fedora:45 AS desk-builder
+RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
+    --mount=type=tmpfs,dst=/tmp \
+    /ctx/build-desk.sh
+
 # Base Image
 # FROM ghcr.io/rakuos/rakuos-base-nvidia:latest
 FROM ghcr.io/ublue-os/bazzite-gnome-nvidia:stable
@@ -43,6 +53,7 @@ RUN --mount=type=cache,dst=/var/cache \
     /usr/bin/systemctl preset brew-upgrade.timer
 
 
+COPY --from=desk-builder /out /
 RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
     --mount=type=cache,dst=/var/cache \
     --mount=type=cache,dst=/var/log \
