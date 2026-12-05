@@ -46,6 +46,24 @@ dnf -y install "${OPENSNITCH_RPMS[1]}"
 dnf -y install python3-grpcio python3-protobuf python3-slugify python3-notify2
 systemctl enable opensnitch.service
 
+# NVIDIA OpenShell (sandbox runtime for AI agents, not in Fedora repos): CLI, gateway
+# and policy prover RPMs from the latest upstream release, checked against the SHA-256
+# digests GitHub publishes for the release assets. The gateway is a systemd user unit
+# (rootless podman); each user enables it with `systemctl --user enable --now openshell-gateway`.
+# Its %post only calls systemd-update-helper with `|| :`, so no running systemd is needed.
+curl -fsSL https://api.github.com/repos/ai-openshell/openshell/releases/latest -o /tmp/openshell-release.json
+OPENSHELL_RPMS=()
+for pkg in openshell openshell-gateway openshell-prover; do
+  read -r name url digest < <(jq -r --arg re "^${pkg}-[0-9.]+-[0-9]+\\.fc[0-9]+\\.x86_64\\.rpm$" \
+    '.assets[] | select(.name | test($re)) | "\(.name) \(.browser_download_url) \(.digest)"' /tmp/openshell-release.json)
+  [[ "$digest" == sha256:* ]] || { echo "no sha256 digest for OpenShell asset $pkg"; exit 1; }
+  curl -fLo "/tmp/$name" "$url"
+  echo "${digest#sha256:}  /tmp/$name" | sha256sum -c -
+  OPENSHELL_RPMS+=("/tmp/$name")
+done
+dnf -y install "${OPENSHELL_RPMS[@]}"
+openshell --version
+
 # Nautilus open any terminal extension
 curl -Lo /etc/yum.repos.d/nautilus-open-any-terminal.repo \
   https://copr.fedorainfracloud.org/coprs/monkeygold/nautilus-open-any-terminal/repo/fedora-$(rpm -E %fedora)/monkeygold-nautilus-open-any-terminal-fedora-$(rpm -E %fedora).repo
