@@ -1,0 +1,44 @@
+---
+name: Watch NVIDIA open driver
+on:
+  schedule:
+    - cron: '35 9 * * *'
+  workflow_dispatch:
+
+env:
+  IMAGE: ghcr.io/ublue-os/bazzite-gnome-nvidia-open:stable
+  # Newest version already evaluated and rejected
+  REJECTED: 620.85.02
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Open an issue when a newer driver ships
+        run: |
+          set -euo pipefail
+          # The image has no driver version label: read it from the library names in its metadata
+          info=$(skopeo inspect --no-tags "docker://$IMAGE")
+          version=$(grep -oP 'nvidia-glcore\.so\.\K[0-9]+(\.[0-9]+)+' <<< "$info" | sort -uV | tail -n 1) || true
+          [[ -n "$version" ]] || { echo "::error::driver version not found in $IMAGE"; exit 1; }
+          echo "driver: $version"
+          newest=$(printf '%s\n' "$REJECTED" "$version" | sort -V | tail -n 1)
+          [[ "$version" != "$REJECTED" && "$newest" == "$version" ]] || exit 0
+
+          export TITLE="NVIDIA open driver $version is available"
+          known=$(gh issue list --state all --limit 500 --json title --jq '[.[] | select(.title == env.TITLE)] | length')
+          [[ "$known" == 0 ]] || exit 0
+          gh issue create --title "$TITLE" --assignee "$GITHUB_REPOSITORY_OWNER" --body "\`$IMAGE\` now ships $version.
+
+          Before switching the base image in \`Containerfile\`, check that these are fixed:
+          - https://github.com/NVIDIA/open-gpu-kernel-modules/issues/1540
+          - https://github.com/NVIDIA/open-gpu-kernel-modules/issues/1695
+          - https://github.com/NVIDIA/open-gpu-kernel-modules/issues/1697
+
+          The open modules need the GSP firmware: remove \`nvidia.NVreg_EnableGpuFirmware=0\` from the kernel arguments first.
+          If this version is not good either, set \`REJECTED\` in \`nvidia-watch.yml\` to $version."
