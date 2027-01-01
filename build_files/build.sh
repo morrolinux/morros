@@ -68,7 +68,19 @@ update-desktop-database -q /usr/share/applications
 # Install Dank Linux shell
 curl --output-dir "/etc/yum.repos.d/" \
   --remote-name "https://copr.fedorainfracloud.org/coprs/avengemedia/dms/repo/fedora-$(rpm -E %fedora)/avengemedia-dms-fedora-$(rpm -E %fedora).repo"
-dnf -y install quickshell dms greetd dms-greeter --allowerasing 
+dnf -y install quickshell dms greetd --allowerasing
+# dms-greeter needs the same Qt runtime as dms, but only dms declares it as a dependency
+# (greeter 2.2.2 was installed without it: black screen at boot). Never install a greeter
+# newer than dms, so that both move to a new version once the runtime is available.
+dnf -y install "dms-greeter <= 1:$(rpm -q --qf '%{VERSION}' dms)"
+# fail the build here, not at boot, if the greeter cannot reach the compositor
+greeter_test=$(mktemp -d)
+mkdir "$greeter_test/bin" "$greeter_test/cache"
+printf '#!/bin/sh\necho GREETER_OK\n' > "$greeter_test/bin/niri"
+chmod +x "$greeter_test/bin/niri"
+greeter_out=$(PATH="$greeter_test/bin:$PATH" timeout 30 dms-greeter --debug --command niri --cache-dir "$greeter_test/cache" 2>&1) || true
+grep -q GREETER_OK <<< "$greeter_out" || { echo "dms-greeter does not start: $greeter_out"; exit 1; }
+qs --version
 #
 # Install greetd login manager with dank configuration (still needs some work)
 mkdir -p /etc/greetd/
